@@ -1,0 +1,6 @@
+{
+  "name": "zk-shuffle-bench",
+  "private": true,
+  "description": "Runs the zk-shuffle prover in a browser to measure it",
+  "dependencies": { "playwright-core": "^1.56.0" }
+}

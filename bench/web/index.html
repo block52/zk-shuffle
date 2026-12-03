@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>zk-shuffle: prover in the browser</title>
+<pre id="log">starting…</pre>
+<script>
+const log = document.getElementById("log");
+const w = new Worker("worker.js" + location.search);
+w.onmessage = (e) => {
+  if (e.data.progress) log.textContent += "\n" + e.data.progress;
+  if (e.data.done) { window.RESULT = e.data.done; log.textContent += "\n" + JSON.stringify(e.data.done, null, 2); }
+};
+w.onerror = (e) => { window.RESULT = { error: e.message }; };
+</script>

@@ -1,0 +1,4 @@
+bench/node_modules/
+bench/web/zk.wasm
+bench/web/wasm_exec.js
+bench/web/keys/
