@@ -62,6 +62,20 @@ The verifier refuses points that are off the curve or outside the prime-order su
 
 Run the numbers yourself: `ZK_N=52 go test -run FullDeck -v` and `ZK_SIZES=52 go test -run Sizes -v`. Fuzz the decoder: `go test -run xxx -fuzz FuzzUnmarshalHand`.
 
+### Groth16 against PLONK (same circuit, same machine)
+
+| | Groth16 | PLONK (KZG) |
+|---|---|---|
+| Constraints | 344,316 | 713,354 |
+| Prove, all threads / 4 / 2 | 0.65 s / 1.4 s / 2.5 s | 9.0 s / 18 s / 34 s |
+| Verify | 2.1 ms | 1.2 ms |
+| Proof, compressed | 196 bytes | 584 bytes |
+| Proving key | 100 MB | 64 MB |
+| Memory (proving) | about 800 MB | about 3.1 GB |
+| Setup | a ceremony for this circuit | any public KZG ceremony |
+
+`ZK_PLONK=52 go test -run PlonkCompare -v -timeout 60m`
+
 ## Licence
 
 MIT.
