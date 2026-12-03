@@ -2,7 +2,7 @@
 
 A zero-knowledge shuffle for Block52 poker: ElGamal re-encryption on BabyJubJub (BN254) with a gnark Groth16 proof that each shuffle is a valid permutation. Spike for [block52/poker-vm#2839](https://github.com/block52/poker-vm/issues/2839).
 
-**Status: spike, not for production.** The Groth16 setup here is a local single-party setup (whoever ran it could forge shuffle proofs), scalar multiplication is not constant-time, and nothing here has had outside review.
+**Status: spike, not for production.** The Groth16 setup used by `Setup` is a local single-party setup (whoever ran it could forge shuffle proofs), scalar multiplication is not constant-time, and nothing here has had outside review.
 
 ## How it works
 
@@ -75,6 +75,25 @@ Run the numbers yourself: `ZK_N=52 go test -run FullDeck -v` and `ZK_SIZES=52 go
 | Setup | a ceremony for this circuit | any public KZG ceremony |
 
 `ZK_PLONK=52 go test -run PlonkCompare -v -timeout 60m`
+
+### Trusted setup: ceremony dry run
+
+Groth16 needs a setup whose secret nobody may know. A multi-party ceremony gives that as long as one participant is honest. This is a dry run of one, with gnark's `mpcsetup`: three stand-in participants on the 52-card circuit, every contribution passed along as bytes and checked by a coordinator. The keys that came out prove and verify a full hand.
+
+| | Phase 1 (any circuit this size) | Phase 2 (this circuit) |
+|---|---|---|
+| File each participant receives and sends | 96 MB | 26 MB |
+| Participant's compute | 2 min 8 s | 3.5 s |
+| Coordinator checks one contribution | 1.5 s | 0.7 s |
+| Coordinator, once, after the last contribution | 2 min 12 s | 3 min 21 s to prepare, 3 min 28 s to extract the keys |
+
+Whole run with three participants: 20 minutes on one desktop. Each extra participant adds about 2 minutes of compute.
+
+- Phase 1 depends only on the circuit's size (up to 2^19 constraints; the circuit has 344,316). A later change to the circuit that stays under that size repeats only phase 2.
+- A participant who does not build on the previous contribution is refused (tested).
+- This is a dry run in one process. A real ceremony still needs a small command for participants (read a file, contribute, write a file), a public random value fixed after the last contribution (for example a future block hash), and a published transcript.
+
+`ZK_CEREMONY=3 go test -run CeremonyFullDeck -v -timeout 120m` (the value is the number of participants).
 
 ## Licence
 
