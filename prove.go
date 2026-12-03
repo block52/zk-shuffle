@@ -1,9 +1,9 @@
 package zkshuffle
 
 import (
+	"crypto/rand"
 	"fmt"
 	"math/big"
-	mrand "math/rand/v2"
 
 	"github.com/consensys/gnark-crypto/ecc"
 	"github.com/consensys/gnark/backend/groth16"
@@ -12,12 +12,19 @@ import (
 	"github.com/consensys/gnark/frontend/cs/r1cs"
 )
 
-// Keys is a compiled circuit with its Groth16 keys for one deck size.
+// Verifier is all that checking a shuffle needs: the deck size and the
+// Groth16 verifying key. The chain, the desktop sidecar and bots use this.
+type Verifier struct {
+	N  int
+	VK groth16.VerifyingKey
+}
+
+// Keys is a compiled circuit with its Groth16 keys for one deck size: a
+// Verifier plus what proving needs.
 type Keys struct {
-	N   int
+	Verifier
 	CCS constraint.ConstraintSystem
 	PK  groth16.ProvingKey
-	VK  groth16.VerifyingKey
 }
 
 // Setup compiles the circuit and runs a local Groth16 setup (spike only).
@@ -30,7 +37,7 @@ func Setup(n int) (*Keys, error) {
 	if err != nil {
 		return nil, fmt.Errorf("setup: %w", err)
 	}
-	return &Keys{N: n, CCS: ccs, PK: pk, VK: vk}, nil
+	return &Keys{Verifier: Verifier{N: n, VK: vk}, CCS: ccs, PK: pk}, nil
 }
 
 // Step is one shuffle: the new deck and its proof.
@@ -60,7 +67,13 @@ func (k *Keys) Shuffle(pk Point, in Deck) (*Step, error) {
 	if len(in) != k.N {
 		return nil, fmt.Errorf("zkshuffle: deck has %d cards, keys are for %d", len(in), k.N)
 	}
-	perm := mrand.Perm(k.N) // output j takes input perm[j]; the permutation is private
+	if err := checkKey(&pk); err != nil {
+		return nil, fmt.Errorf("joint key: %w", err)
+	}
+	perm, err := randomPerm(k.N) // output j takes input perm[j]; the permutation is private
+	if err != nil {
+		return nil, err
+	}
 	out := make(Deck, k.N)
 	rs := make([]*big.Int, k.N)
 	for j := 0; j < k.N; j++ {
@@ -91,14 +104,49 @@ func (k *Keys) Shuffle(pk Point, in Deck) (*Step, error) {
 	return &Step{Out: out, Proof: proof}, nil
 }
 
-// Verify checks that out is a valid shuffle of in under pk.
-func (k *Keys) Verify(pk Point, in Deck, step *Step) error {
-	if len(in) != k.N || len(step.Out) != k.N {
+// randomPerm is a uniform permutation from the system's secure randomness
+// (Fisher-Yates; rand.Int is unbiased).
+func randomPerm(n int) ([]int, error) {
+	p := make([]int, n)
+	for i := range p {
+		p[i] = i
+	}
+	for i := n - 1; i > 0; i-- {
+		j, err := rand.Int(rand.Reader, big.NewInt(int64(i+1)))
+		if err != nil {
+			return nil, err
+		}
+		p[i], p[j.Int64()] = p[j.Int64()], p[i]
+	}
+	return p, nil
+}
+
+// Verify checks that step.Out is a valid shuffle of in under pk.
+//
+// It first checks that pk and every point of in are in the prime-order
+// subgroup. The output needs no such check: the proof shows each output point
+// is an input point plus multiples of the base point and pk.
+func (v *Verifier) Verify(pk Point, in Deck, step *Step) error {
+	if err := checkKey(&pk); err != nil {
+		return fmt.Errorf("joint key: %w", err)
+	}
+	if err := checkDeck(in); err != nil {
+		return fmt.Errorf("input deck: %w", err)
+	}
+	return v.verify(pk, in, step)
+}
+
+// verify is Verify for a pk and input deck already known to be valid.
+func (v *Verifier) verify(pk Point, in Deck, step *Step) error {
+	if step == nil || step.Proof == nil {
+		return fmt.Errorf("zkshuffle: missing proof")
+	}
+	if len(in) != v.N || len(step.Out) != v.N {
 		return fmt.Errorf("zkshuffle: wrong deck size")
 	}
-	pub, err := frontend.NewWitness(publicAssignment(k.N, pk, in, step.Out), ecc.BN254.ScalarField(), frontend.PublicOnly())
+	pub, err := frontend.NewWitness(publicAssignment(v.N, pk, in, step.Out), ecc.BN254.ScalarField(), frontend.PublicOnly())
 	if err != nil {
 		return fmt.Errorf("public witness: %w", err)
 	}
-	return groth16.Verify(step.Proof, k.VK, pub)
+	return groth16.Verify(step.Proof, v.VK, pub)
 }
