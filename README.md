@@ -76,6 +76,25 @@ Run the numbers yourself: `ZK_N=52 go test -run FullDeck -v` and `ZK_SIZES=52 go
 
 `ZK_PLONK=52 go test -run PlonkCompare -v -timeout 60m`
 
+### Where a shuffle can be proven
+
+Same circuit and keys, 52 cards, Groth16. The CPU is the same i9-10900KF in every row.
+
+| | Prove one shuffle | Memory | Notes |
+|---|---|---|---|
+| Desktop, all 20 threads | 0.65 s | about 800 MB | |
+| 2 CPUs, 4 GB (container) | 3.0 s | about 810 MB | the shape of a small validator machine; a cloud vCPU is slower per core |
+| Browser tab (Chrome, WebAssembly) | 25.7 s | 511 MB | one thread; Go's WebAssembly has no threads |
+
+The browser has to download 131 MB before it can prove: the prover (16 MB of WebAssembly), the proving key (105 MB) and the compiled circuit (9.6 MB). Loading them takes about 1 s once downloaded.
+
+Checking is cheap everywhere: a whole hand (2 shuffles + 23 opened cards) takes 45 ms on 2 CPUs, and one shuffle takes 64 ms in the browser.
+
+```
+bench/twocore.sh                                  # the 2-CPU row (needs Docker)
+bench/build.sh && (cd bench && npm install && node run.js 3)   # the browser row (needs Chrome)
+```
+
 ## Licence
 
 MIT.
