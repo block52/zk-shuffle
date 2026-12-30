@@ -95,6 +95,8 @@ kyber's own README says the library needs an independent security review before 
 
 ### The chain's side: `neff.Session`
 
+`neff` is its own Go module (`github.com/block52/zk-shuffle/neff`, Go 1.25, one dependency: kyber), so a chain can import it without the SNARK library.
+
 Neff is the proof chosen for the first version (block52/poker-vm#2839, 2026-12-31). `neff.Session` is what a chain keeps in state for one hand. Each message is applied with one call, which either verifies and advances the session or returns an error and changes nothing.
 
 ```go
