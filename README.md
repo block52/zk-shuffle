@@ -46,6 +46,36 @@ if errors.As(err, &step) {
 
 The verifier refuses points that are off the curve or outside the prime-order subgroup (BabyJubJub has cofactor 8), non-canonical encodings, trailing bytes, and proofs whose length does not match their contents. It reads no clock, randomness or map order, so every node gets the same answer.
 
+## Without a trusted setup: `neff/` and `cmd/sweetspot`
+
+Package `neff` is the same encrypted deck with the shuffle proven by Neff's shuffle argument, from [kyber](https://github.com/dedis/kyber), instead of a SNARK. It needs no ceremony. It is a spike for measuring, not reviewed.
+
+| 52 cards, one thread | Groth16 (this repo's root package) | Neff argument, edwards25519 | Neff argument, P-256 |
+|---|---|---|---|
+| Trusted setup | Ceremony | None | None |
+| Prove a shuffle | 4.8 s (0.65 s on all threads) | 52 ms | 18 ms |
+| Check a shuffle | about 9 ms | 76 ms | 33 ms |
+| Shuffle on the wire | 3.5 KB | 22.8 KB | 41.4 KB |
+
+Three things `neff` adds on top of kyber, each found by reading kyber's code:
+
+- **The proof is bound to its statement.** kyber's non-interactive transform hashes the protocol name and the prover's messages but not the decks or the key. `neff` puts a hash of the hand, the key and both decks in the protocol name.
+- **Share proofs are written directly.** kyber's equality-of-logs proof leaves the two bases out of its challenge.
+- **Points outside the prime-order subgroup are refused.** kyber decodes them on edwards25519.
+
+kyber's own README says the library needs an independent security review before use in security-critical applications. So does this.
+
+`go run ./cmd/sweetspot` asks how far dealing can move towards "nobody can read the deck" before the game slows or the chain fills. It plays a real hand at each level, then a run of hands against a simulated chain (6 players, 5.4 s blocks, 15 s betting rounds, half the hands ending before the flop):
+
+| Who shuffles | Who can read face-down cards | Chain data per hand | Chain check per hand | Average hand, shares also sent direct | Can stall a hand |
+|---|---|---|---|---|---|
+| Today | Any node | | | 34.0 s | |
+| The validator | The dealing validator | 25.4 KB | 82 ms | 35.6 s (+1.6) | 1 party |
+| The validator and one player | Nobody, unless those two collude | 50.8 KB | 163 ms | 35.6 s (+1.6) | 2 parties |
+| The validator and every player | Nobody, unless all of them collude | 177.6 KB | 573 ms | 35.6 s (+1.6) | 7 parties |
+
+The wait is the same at every level, because decks are shuffled ahead and shares are sent to players directly as well as to the chain; without the direct shares every level costs +13.0 s a hand. What grows with each level is chain data, checking time and the number of parties who can hold up a hand. With a lone validator shuffling, the chain reorders the deck by the start block's hash (`neff.Permute`), so the validator cannot choose the order.
+
 ## Measured (52 cards, native Go, i9-10900KF)
 
 | | |
