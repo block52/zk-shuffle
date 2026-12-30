@@ -93,6 +93,43 @@ Three things `neff` adds on top of kyber, each found by reading kyber's code:
 
 kyber's own README says the library needs an independent security review before use in security-critical applications. So does this.
 
+### The chain's side: `neff.Session`
+
+Neff is the proof chosen for the first version (block52/poker-vm#2839, 2026-12-31). `neff.Session` is what a chain keeps in state for one hand. Each message is applied with one call, which either verifies and advances the session or returns an error and changes nothing.
+
+```go
+s, _ := neff.NewSession(ctx, 52, 1)        // one shuffler: the validator
+key, _ := neff.DecodeKey(keyBytes)
+err := s.AddKey(0, key)                     // checks the proof of possession
+step, _ := neff.DecodeStep(shuffleBytes)
+err = s.AddShuffle(0, step)                 // checks the shuffle proof
+err = s.Seal(startBlockHash)                // the chain reorders the deck
+share, _ := neff.DecodeShare(shareBytes)
+card, opened, err := s.AddShare(0, position, share)
+state, _ := s.MarshalBinary()               // store between transactions
+```
+
+- **`Seal`** reorders the proven deck by a public seed the shufflers could not know when they shuffled, so a lone shuffler does not choose the deal. Shares are refused before it.
+- **Keys carry a proof of possession**, bound to the hand, so a later shuffler cannot pick a key that cancels an earlier one.
+- **Decoders are strict.** A point must be the one canonical encoding of a point in the prime-order subgroup; a scalar must be reduced; a shuffle must have exactly the length an honest one has.
+
+Sizes on the wire (edwards25519): key 96 bytes, share 96 bytes, shuffle of 52 cards 23,394 bytes.
+
+Fuzz targets: `FuzzShuffleMessage` (a changed shuffle never verifies) and `FuzzUnmarshalSession`.
+
+### In a browser
+
+`cmd/neffbench` builds for WebAssembly. Run under Node 22 (the same engine as Chrome) on the desktop above:
+
+| 52 cards | Native Go | WebAssembly |
+|---|---|---|
+| Prove a shuffle | 51 ms | 123 ms |
+| Check a shuffle | 79 ms | 157 ms |
+| Make a share | 0.4 ms | 0.9 ms |
+| Check a share | 0.6 ms | 1.2 ms |
+
+So a browser tab could shuffle, which the Groth16 prover (25.7 s) rules out. The WebAssembly file is 3.8 MB. Not measured: a real browser tab, or a phone.
+
 `go run ./cmd/sweetspot` asks how far dealing can move towards "nobody can read the deck" before the game slows or the chain fills. It plays a real hand at each level, then a run of hands against a simulated chain (6 players, 5.4 s blocks, 15 s betting rounds, half the hands ending before the flop):
 
 | Who shuffles | Who can read face-down cards | Chain data per hand | Chain check per hand | Average hand, shares also sent direct | Can stall a hand |
