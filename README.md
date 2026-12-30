@@ -46,6 +46,35 @@ if errors.As(err, &step) {
 
 The verifier refuses points that are off the curve or outside the prime-order subgroup (BabyJubJub has cofactor 8), non-canonical encodings, trailing bytes, and proofs whose length does not match their contents. It reads no clock, randomness or map order, so every node gets the same answer.
 
+## Checking a hand as it happens
+
+A chain cannot wait for the whole hand. `Session` checks one message at a time and is what a chain keeps in state while a hand runs. Each call verifies and advances the session, or returns an error and changes nothing.
+
+```go
+s, _ := zkshuffle.NewSession(ctx, 52, 2)          // 2 shufflers: slot 0 the player, slot 1 the validator
+_ = s.AddKey(0, k1)                               // keys in any order
+_ = s.AddKey(1, k2)
+_ = s.AddShuffle(v, 0, s1)                        // shuffles in slot order
+_ = s.AddShuffle(v, 1, s2)                        // s.Ready() is now true
+card, opened, _ := s.AddShare(0, 12, a)           // opened is true once every slot has sent its share
+stored, _ := s.MarshalBinary()                    // between transactions
+```
+
+A session fed a hand's messages opens the same cards as `VerifyHand`. It knows nothing about clocks, seats or who owns a slot: the caller decides when a slot has stalled and starts a new session, with a new context, for the next attempt.
+
+## How long players wait: `cmd/zkpoc`
+
+`go run ./cmd/zkpoc` plays real hands (6 players, 2 shuffles, real proofs, checked through a `Session`) against a simulated chain, and reports how long players wait for cards. With 5.4 s blocks and 15 s betting rounds, on an i9-10900KF:
+
+| | Hole cards | Board cards | Whole hand | Against today |
+|---|---|---|---|---|
+| Today (trusted dealer) | 0.1 s | 0.1 s | 64.8 s | |
+| Shuffle when the hand starts | 21.7 s | 5.5 s | 108.0 s | +43.2 s |
+| Deck shuffled one hand ahead | 5.5 s | 5.5 s | 91.8 s | +27.0 s |
+| One hand ahead, shares also sent direct to players | 0.2 s | 0.2 s | 70.2 s | +5.4 s |
+
+"Hole cards" is hand start to cards on screen; "board cards" is betting round closed to cards on screen. The wait is set by blocks, not by proving. Two things remove almost all of it: shuffling the next hand's deck during the current one, and sending each share straight to the players as well as to the chain (a share carries its own proof, so a player can check and open a card without waiting for the block). The last row assumes a player's next action lands in the same block as the shares it follows, after them; otherwise that betting round takes one more block. The chain is simulated, so these are not measurements of pokerchain.
+
 ## Measured (52 cards, native Go, i9-10900KF)
 
 | | |
